@@ -1,0 +1,8 @@
+build/
+SFML/
+SFML.zip
+assets/pieces/svg/
+.vs/
+*.user
+*.suo
+CMakeSettings.json
