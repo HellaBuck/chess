@@ -13,19 +13,31 @@ void Game::reset() {
     selectedMoves.clear();
 }
 
+void Game::resetWithSettings(GameMode m, Difficulty d, Color humanCol) {
+    mode       = m;
+    difficulty = d;
+    humanColor = humanCol;
+    reset();
+}
+
+bool Game::isAiTurn() const {
+    return mode == GameMode::PvAI &&
+           board.sideToMove != humanColor &&
+           state == GameState::Playing;
+}
+
 bool Game::selectSquare(Square sq) {
     if (state != GameState::Playing) return false;
+    if (mode == GameMode::PvAI && board.sideToMove != humanColor) return false;
 
     const Piece& p = board.at(sq);
 
-    // Clicking a piece of the current side
     if (!p.isEmpty() && p.color == board.sideToMove) {
         selectedSquare = sq;
         selectedMoves  = MoveGenerator::legalMovesFrom(board, sq);
         return true;
     }
 
-    // Clicking a destination
     if (selectedSquare.valid()) {
         for (const Move& m : selectedMoves) {
             if (m.to == sq) {
@@ -40,7 +52,6 @@ bool Game::selectSquare(Square sq) {
                 return true;
             }
         }
-        // Clicked elsewhere — deselect
         selectedSquare = Square{};
         selectedMoves.clear();
     }
@@ -62,10 +73,9 @@ bool Game::applyMove(Move move) {
     board.makeMove(move);
     history.push_back(move);
 
-    // Append check / mate annotation
     Color nextSide = board.sideToMove;
-    if (MoveGenerator::isCheckmate(board, nextSide))      san += '#';
-    else if (MoveGenerator::isInCheck(board, nextSide))   san += '+';
+    if (MoveGenerator::isCheckmate(board, nextSide))    san += '#';
+    else if (MoveGenerator::isInCheck(board, nextSide)) san += '+';
     sanHistory.push_back(san);
 
     checkGameOver();
@@ -79,10 +89,19 @@ void Game::confirmPromotion(PieceType piece) {
 }
 
 void Game::undoLastMove() {
-    if (history.empty() || state == GameState::Promotion) return;
-    board.undoMove(history.back());
-    history.pop_back();
+    if (state == GameState::Promotion) return;
+    if (history.empty()) return;
+
+    // Undo last move
+    board.undoMove(history.back()); history.pop_back();
     if (!sanHistory.empty()) sanHistory.pop_back();
+
+    // In PvAI mode: if still computer's turn after one undo, undo one more
+    if (mode == GameMode::PvAI && board.sideToMove != humanColor && !history.empty()) {
+        board.undoMove(history.back()); history.pop_back();
+        if (!sanHistory.empty()) sanHistory.pop_back();
+    }
+
     state = GameState::Playing;
     drawReason = DrawReason::None;
     selectedSquare = Square{};
@@ -101,14 +120,11 @@ void Game::checkGameOver() {
     if (MoveGenerator::isCheckmate(board, side)) {
         state = (side == Color::White) ? GameState::BlackWins : GameState::WhiteWins;
     } else if (MoveGenerator::isStalemate(board, side)) {
-        state = GameState::Draw;
-        drawReason = DrawReason::Stalemate;
+        state = GameState::Draw; drawReason = DrawReason::Stalemate;
     } else if (board.halfMoveClock >= 100) {
-        state = GameState::Draw;
-        drawReason = DrawReason::FiftyMoves;
+        state = GameState::Draw; drawReason = DrawReason::FiftyMoves;
     } else if (MoveGenerator::hasInsufficientMaterial(board)) {
-        state = GameState::Draw;
-        drawReason = DrawReason::InsufficientMaterial;
+        state = GameState::Draw; drawReason = DrawReason::InsufficientMaterial;
     }
 }
 
@@ -133,7 +149,6 @@ std::string Game::toSan(const Move& move, const std::vector<Move>& legal) {
     char pc = typeChar(p.type);
     if (pc) san += pc;
 
-    // Disambiguation
     if (p.type != PieceType::Pawn && p.type != PieceType::King) {
         bool sameCol = false, sameRow = false, ambig = false;
         for (const Move& m : legal) {
@@ -146,22 +161,18 @@ std::string Game::toSan(const Move& move, const std::vector<Move>& legal) {
         if (ambig) {
             if (!sameCol)      san += char('a' + move.from.col);
             else if (!sameRow) san += char('1' + move.from.row);
-            else               { san += char('a' + move.from.col); san += char('1' + move.from.row); }
+            else { san += char('a' + move.from.col); san += char('1' + move.from.row); }
         }
     }
 
     bool isCapture = !board.at(move.to).isEmpty() || move.isEnPassant;
-    if (p.type == PieceType::Pawn && isCapture)
-        san += char('a' + move.from.col);
+    if (p.type == PieceType::Pawn && isCapture) san += char('a' + move.from.col);
     if (isCapture) san += 'x';
 
     san += char('a' + move.to.col);
     san += char('1' + move.to.row);
 
-    if (move.isPromotion) {
-        san += '=';
-        san += typeChar(move.promoteTo);
-    }
+    if (move.isPromotion) { san += '='; san += typeChar(move.promoteTo); }
 
     return san;
 }

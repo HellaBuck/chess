@@ -10,6 +10,10 @@ add_executable(Chess ${SOURCES})
 target_include_directories(Chess PRIVATE include)
 target_link_libraries(Chess PRIVATE sfml-graphics sfml-window sfml-system)
 
+if(MSVC)
+    target_compile_options(Chess PRIVATE /utf-8)
+endif()
+
 if(WIN32)
     add_custom_command(TARGET Chess POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
